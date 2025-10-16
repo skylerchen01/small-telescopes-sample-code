@@ -1,0 +1,2225 @@
+---
+title: 'SCR: effect size conversions and small telescopes analyses'
+output:
+  html_document:
+    df_print: paged
+editor_options:
+  chunk_output_type: inline
+  markdown: 
+    wrap: 72
+---
+
+This code converts effect sizes to correlation coefficients and performs
+the small telescopes analyses [(Simonsohn,
+2015)](https://journals.sagepub.com/doi/pdf/10.1177/0956797614567341?casa_token=_azTnCfvgo4AAAAA:kzX5rIILuVic9SfVPc3AxM-v6UI5-F2k3aqqa28-JC34K1F2T6hbUt_uzG-UAXXCxhXaQ-eMSQWkbw)
+for all SCR projects.
+
+<font size = 1>For questions, write
+[amelia.s.dev\@gmail.com](mailto:amelia.s.dev@gmail.com){.email}.</font>
+
+------------------------------------------------------------------------
+
+**Effect size conversions**: This code converts the key test statistic,
+for both the original and replication studies, to correlation
+coefficients (source of function on OSF [here](https://osf.io/z7aux/)).
+It is the same code used in the Open Science Collaboration's 2015
+replication project, ["Estimating the reproducibility of psychological
+science"](https://science.sciencemag.org/content/349/6251/aac4716).
+
+As noted by OSC, conversion to a correlation coefficient is only
+possible for the z, χ2, t, and F statistics. In the case that a
+project's key test was not a z-, χ2-, t-, or F-test, you will find a
+relevant note below that project's header. R scripts for any alternative
+calculations will be uploaded in the relevant project folders and linked
+to below.
+
+*For the OSC function, the following pieces are input:*\
+*x* = test statistic *N* = sample size *esType* = 't', 'F', 'r', 'Chi2',
+or 'z'\
+*df1/df2* = degrees of freedom\
+- for t: you need df2\
+- for F: you need df1 and df2
+
+------------------------------------------------------------------------
+
+**Small telescopes analyses**: These analyses test what the power would
+be for obtaining the replication effect size estimates (point estimate
+and upper bound of the 95% CIs) given the original study's sample size.
+
+We also calculate the required sample size to obtain 80% power given the
+replication effect size. We confirm these results by simulating data
+using the replication effect size and computing average power from the
+simulations. This function was created from the following sources:
+<https://cran.r-project.org/web/packages/paramtest/vignettes/Simulating-Power.html>
+
+and
+
+<http://philippmasur.de/blog/2020/03/11/how-to-estimate-power-for-structural-equation-models-simulations-in-r/>
+
+------------------------------------------------------------------------
+
+For studies including a writing prompt, we conducted a manual inspection
+for careless responses (more information on this is in the manuscript
+supplement). For those studies, effect size conversions and small
+telescopes analyses were conducted based on the result with the careless
+responses *and* the results after removing the careless responses.
+
+------------------------------------------------------------------------
+
+**R Markdown settings**
+
+```{r setup, cache = T}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+------------------------------------------------------------------------
+
+**Load packages and functions**
+
+```{r, warning = F, message = F}
+### load packages
+library(psychometric)
+library(paramtest)
+library(pwr)
+# library(plyr)
+library(dplyr)
+library(tidyr)
+
+### create OSC function for converting effect sizes
+esComp <-function(
+  x,df1,df2,N,esType)
+  {esComp <-ifelse(esType=="t",
+                   sqrt((x^2*(1 / df2)) / (((x^2*1) / df2) + 1)),
+            ifelse(esType=="F",
+                   sqrt((x*(df1 / df2)) / 
+                          (((x*df1) / df2) + 1))*sqrt(1/df1),
+            ifelse(esType=="r",x,
+            ifelse(esType=="Chi2", 
+                   sqrt(x/N),
+            ifelse(esType == "z",
+                   tanh(x * sqrt(1/(N-3))),
+                                                             NA)
+                                        )
+                                 )
+                          )
+                   )
+  return(esComp)
+}
+
+
+### create function for simulating power results based on observed effect sizes
+r_func <- function(simNum, N, b1, b0=0, xm=0, xsd=1) {
+    x <- rnorm(N, xm, xsd)
+    y <- rnorm(N, b0 + b1*x, sqrt(1 - b1^2))  # var. approx. 1 after accounting
+                                              # for explained variance by x
+    model <- lm(y ~ x)
+
+    # pull output from model
+    est <- coef(summary(model))['x', 'Estimate']
+    se <- coef(summary(model))['x', 'Std. Error']
+    p <- coef(summary(model))['x', 'Pr(>|t|)']
+
+    return(c(xm=mean(x), xsd=sd(x), ym=mean(y), ysd=sd(y), est=est, se=se, p=p,
+        sig=(p < .05)))
+}
+```
+
+------------------------------------------------------------------------
+
+# **Abetya et al. Study 2**
+
+original stats:\
+F(1, 119) = 3.98\
+η2 = .03\
+N = 121
+
+replication stats:\
+F(1,302) = 0.91\
+η2 = 0.003\
+N = 304
+
+```{r}
+### original study
+Abetya.orig.es <- esComp(x = 3.98, df1 = 1, df2 = 119, N = 121, esType = "F")
+Abetya.orig.es
+
+# calculate 95% CI
+CIr(r= Abetya.orig.es, n = 121, level = .95) # 0.00144709 0.34724335
+
+
+### replication study
+Abetya.rep.es <- esComp(x = 0.91, df1 = 1, df2 = 302, N = 304, esType = "F")
+Abetya.rep.es
+
+# calculate 95% CI
+CIr(r= Abetya.rep.es, n = 304, level = .95) # -0.05803964  0.16627759
+
+Abetya.rep.upper <- round( # store upper bound of CI
+  CIr(r = Abetya.rep.es, 
+      n = 304, 
+      level = .95)[2], # calculate 95% CI, extract upper bound ([2])
+  7) # round to 7 digits
+
+
+#### small telescopes  - point estimate
+# original study's power to detect replication effect 
+pwr.r.test(n = 121, r = Abetya.rep.es, sig.level = .05) # 0.09174135
+
+# N needed for 80% power to detect effect
+pwr.r.test(r = Abetya.rep.es, sig.level = .05, power = .80) # 2609.501
+
+
+#### small telescopes  - upper bound 
+# original study's power to detect replication upper bound effect size
+pwr.r.test(n = 121, r = Abetya.rep.upper, sig.level = .05) #0.4481993
+
+# N needed for 80% power to detect effect
+pwr.r.test(r = Abetya.rep.upper, sig.level = .05, power = .80) #280.7482
+
+#### double checking this result with simulated effect size data
+# compute power obtained given various sample sizes
+power_N_Abetya <- grid_search(
+  func = r_func, 
+  params= list(N = seq(100, 2700, by = 50)), # note that this has to go up to 2700 as the calculated N for 80% power is 2610
+  b1= Abetya.rep.es,
+  n.iter=400, 
+  output= 'data.frame', 
+  parallel='snow', 
+  ncpus=4)
+
+results(power_N_Abetya) %>%
+    group_by(N.test) %>%
+    summarise(power=mean(sig))
+
+# specifically calculate simulated power given n = 121
+power_bivar_Abetya <- grid_search( 
+  func = r_func, 
+  params = list(N = 121), 
+  b1 = Abetya.rep.es,
+  n.iter = 50000, 
+  output = 'data.frame',
+  parallel='snow', 
+  ncpus=1
+  )
+
+results(power_bivar_Abetya) %>%
+  group_by(N.test) %>%
+  mutate(sig = (p < .05)) %>%   
+  summarise(power = mean(sig, na.rm=TRUE))
+```
+
+------------------------------------------------------------------------
+
+# **Bickel et al.**
+
+<font size = 2>*(Note: both the original and replication stats are from
+follow-up analyses with a simplified model, write up
+[here](https://osf.io/ecvfa/))*</font>
+
+original stats:\
+F(1,392) = 117.58\
+N = 401
+
+replication stats:\
+F(1,984) = 10.72\
+N = 993
+
+```{r}
+### original study
+Bickel.orig.es <- esComp(x = 117.58, df1 = 1, df2 = 392, N = 401, esType = "F")
+Bickel.orig.es
+
+# calculate 95% CI
+CIr(r= Bickel.orig.es, n = 401, level = .95) # 0.4018160, 0.5527281
+
+### replication study
+Bickel.rep.es <- esComp(x = 10.72, df1 = 1, df2 = 984, N = 993, esType = "F")
+Bickel.rep.es
+
+# calculate 95% CI
+CIr(r= Bickel.rep.es, n = 993, level = .95) # 0.04187097 0.16495782
+
+Bickel.rep.upper <- round( # store upper bound of CI
+  CIr(r = Bickel.rep.es, 
+      n = 993, 
+      level = .95)[2], # calculate 95% CI, extract upper bound ([2])
+  7) # round to 7 digits
+
+
+#### small telescopes  - point estimate
+# original study's power to detect replication effect 
+pwr.r.test(n = 401, r = Bickel.rep.es, sig.level = .05) # 0.5481062
+
+# N needed for 80% power to detect effect
+pwr.r.test(r = Bickel.rep.es, sig.level = .05, power = .80) # 725.1695
+
+
+#### small telescopes  - upper bound 
+# original study's power to detect replication upper bound effect size
+pwr.r.test(n = 401, r = Bickel.rep.upper, sig.level = .05)  #0.9138817
+
+# N needed for 80% power to detect effect
+pwr.r.test(r = Bickel.rep.upper, sig.level = .05, power = .80) # 285.309
+
+#### double checking this result with simulated effect size data
+# compute power obtained given various sample sizes
+power_N_Bickel <- grid_search(
+  func = r_func, 
+  params= list(N = seq(100, 2700, by = 50)), # note that this has to go up to 2700 as the calculated N for 80% power is 2610
+  b1= Bickel.rep.es,
+  n.iter=400, 
+  output='data.frame', 
+  parallel='snow', 
+  ncpus=4)
+
+results(power_N_Bickel) %>%
+    group_by(N.test) %>%
+    summarise(power=mean(sig))
+
+# specifically calculate simulated power given n = 401
+power_bivar_Bickel <- grid_search( 
+  func = r_func, 
+  params = list(N = 401), 
+  b1 = Bickel.rep.es,
+  n.iter = 50000, 
+  output = 'data.frame',
+  parallel='snow', 
+  ncpus=4
+  )
+
+results(power_bivar_Bickel) %>%
+  group_by(N.test) %>%
+  mutate(sig = (p < .05)) %>%   
+  summarise(power = mean(sig, na.rm=TRUE))
+```
+
+------------------------------------------------------------------------
+
+# **Camerer et al.**
+
+original stats:\
+F(1,617) = 0.1389\
+N = 619
+
+replication stats:\
+F(1,666) = .99\
+N = 668
+
+```{r}
+### original study
+Camerer.orig.es <- esComp(x = 0.1389, df1 = 1, df2 = 617, N = 619, esType = "F")
+Camerer.orig.es
+
+# calculate 95% CI
+CIr(r= Camerer.orig.es, n = 619, level = .95) # -0.06387861  0.09369704
+
+### replication study
+Camerer.rep.es <- esComp(x = 0.99, df1 = 1, df2 = 666, N = 668, esType = "F")
+Camerer.rep.es
+
+# calculate 95% CI
+CIr(r= Camerer.rep.es, n = 668, level = .95) #  -0.0374412  0.1140512
+
+Camerer.rep.upper <- round( # store upper bound of CI
+  CIr(r = Camerer.rep.es, 
+      n = 668, 
+      level = .95)[2], # calculate 95% CI, extract upper bound ([2])
+  7) # round to 7 digits
+
+
+#### small telescopes  - point estimate
+# original study's power to detect replication effect 
+pwr.r.test(n = 619, r = Camerer.rep.es, sig.level = .05) #  0.1597568
+
+# N needed for 80% power to detect effect
+pwr.r.test(r = Camerer.rep.es, sig.level = .05, power = .80) # 5284.857
+
+
+#### small telescopes  - upper bound 
+# original study's power to detect replication upper bound effect size
+pwr.r.test(n = 619, r = Camerer.rep.upper, sig.level = .05) # 0.8119632
+
+# N needed for 80% power to detect effect
+pwr.r.test(r = Camerer.rep.upper, sig.level = .05, power = .80) # 600.2677
+
+#### double checking this result with simulated effect size data
+# compute power obtained given various sample sizes
+power_N_Camerer <- grid_search(
+  func = r_func, 
+  params= list(N = seq(100, 5300, by = 50)), # note that this has to go up to 5300 as the calculated N for 80% power is 5285
+  b1= Camerer.rep.es,
+  n.iter=400, 
+  output='data.frame', 
+  parallel='snow', 
+  ncpus=4)
+
+results(power_N_Camerer) %>%
+    group_by(N.test) %>%
+    summarise(power=mean(sig))
+
+# specifically calculate simulated power given n = 619
+power_bivar_Camerer <- grid_search( 
+  func = r_func, 
+  params = list(N = 619), 
+  b1 = Camerer.rep.es,
+  n.iter = 50000, 
+  output = 'data.frame',
+  parallel='snow', 
+  ncpus=4
+  )
+
+results(power_bivar_Camerer) %>%
+  group_by(N.test) %>%
+  mutate(sig = (p < .05)) %>%   
+  summarise(power = mean(sig, na.rm=TRUE))
+```
+
+------------------------------------------------------------------------
+
+# **Chou et al. Study 3**
+
+original stats:\
+t(229) = 2.38\
+N = 231
+
+replication stats:\
+*including careless responses*\
+t(656) = 4.89\
+N = 659
+
+*careless responses removed*\
+t(601) = 5.24\
+N = 603
+
+```{r}
+### original study
+Chou.orig.es <- esComp(x = 2.38, df2 = 229, N = 231, esType = "t")
+Chou.orig.es
+
+# calculate 95% CI
+CIr(r= Chou.orig.es, n = 231, level = .95) # 0.02682534 0.27885062
+
+
+### replication study (including careless responses)
+Chou.rep.es <- esComp(x = 4.89, df2 = 656, N = 659, esType = "t")
+Chou.rep.es
+
+# calculate 95% CI
+CIr(r= Chou.rep.es, n = 659, level = .95) # 0.1127756 0.2601832
+
+Chou.rep.upper <- round( # store upper bound of CI
+  CIr(r = Chou.rep.es, 
+      n = 659, 
+      level = .95)[2], # calculate 95% CI, extract upper bound ([2])
+  7) # round to 7 digits
+
+
+#### small telescopes  - point estimate
+# original study's power to detect replication effect 
+pwr.r.test(n = 231, r = Chou.rep.es, sig.level = .05) #  0.8189139
+
+# N needed for 80% power to detect effect
+pwr.r.test(r = Chou.rep.es, sig.level = .05, power = .80) # 220.0383
+
+
+#### small telescopes  - upper bound 
+# power needed to detect replication upper bound effect size
+pwr.r.test(n = 231, r = Chou.rep.upper, sig.level = .05) #  0.9807316
+
+# N needed for 80% power to detect effect
+pwr.r.test(r = Chou.rep.upper, sig.level = .05, power = .80) # 112.8087
+
+
+#### double checking this result with simulated effect size data
+# compute power obtained given various sample sizes
+power_N_Chou <- grid_search(
+  func = r_func, 
+  params= list(N = seq(100, 1500, by = 50)), 
+  b1= Chou.rep.es,
+  n.iter=400, 
+  output='data.frame', 
+  parallel='snow', 
+  ncpus=4)
+
+results(power_N_Chou) %>%
+    group_by(N.test) %>%
+    summarise(power=mean(sig))
+
+# specifically calculate simulated power given n = 231
+power_bivar_Chou <- grid_search(
+  func = r_func, 
+  params = list(N = 231), 
+  b1 = Chou.rep.es,
+  n.iter = 50000, 
+  output = 'data.frame',
+  parallel='snow', 
+  ncpus=4
+  )
+
+results(power_bivar_Chou) %>%
+  group_by(N.test) %>%
+  mutate(sig = (p < .05)) %>%   
+  summarise(power = mean(sig, na.rm=TRUE))
+
+
+
+########################################## 
+### replication study (after removing careless responses)
+Chou_clean.rep.es <- esComp(x = 5.24, df2 = 601, N = 603, esType = "t")
+Chou_clean.rep.es
+
+# calculate 95% CI
+CIr(r= Chou_clean.rep.es, n = 603, level = .95) # 0.1313702 0.2841256
+
+Chou_clean.rep.upper <- round( # store upper bound of CI
+  CIr(r = Chou_clean.rep.es, 
+      n = 603, 
+      level = .95)[2], # calculate 95% CI, extract upper bound ([2])
+  7) # round to 7 digits
+
+#### small telescopes  - point estimate
+# original study's power to detect replication effect 
+pwr.r.test(n = 231, r = Chou_clean.rep.es, sig.level = .05) #  0.8942929
+
+# N needed for 80% power to detect effect
+pwr.r.test(r = Chou_clean.rep.es, sig.level = .05, power = .80) # 176.5122
+
+
+#### small telescopes  - upper bound 
+# power needed to detect replication upper bound effect size
+pwr.r.test(n = 231, r = Chou_clean.rep.upper, sig.level = .05) #  0.99306
+
+# N needed for 80% power to detect effect
+pwr.r.test(r = Chou_clean.rep.upper, sig.level = .05, power = .80) # 94.09114
+
+#### double checking this result with simulated effect size data
+# compute power obtained given various sample sizes
+power_N_Chou <- grid_search(
+  func = r_func, 
+  params= list(N = seq(100, 1500, by = 50)), 
+  b1= Chou_clean.rep.es,
+  n.iter=400, 
+  output='data.frame', 
+  parallel='snow', 
+  ncpus=4)
+
+results(power_N_Chou) %>%
+    group_by(N.test) %>%
+    summarise(power=mean(sig))
+
+# specifically calculate simulated power given n = 231
+power_bivar_Chou <- grid_search(
+  func = r_func, 
+  params = list(N = 231), 
+  b1 = Chou_clean.rep.es,
+  n.iter = 50000, 
+  output = 'data.frame',
+  parallel='snow', 
+  ncpus=4
+  )
+
+results(power_bivar_Chou) %>%
+  group_by(N.test) %>%
+  mutate(sig = (p < .05)) %>%   
+  summarise(power = mean(sig, na.rm=TRUE))
+```
+
+------------------------------------------------------------------------
+
+# **Cook et al. Study 3**
+
+original stats:\
+F(1, 189) = 3.00\
+N = 199
+
+replication stats:\
+F(1, 497) = 9.75\
+N = 507
+
+```{r}
+### original study
+Cook.orig.es <- esComp(x = 3.00, df1 = 1, df2 = 189, N = 199, esType = "F")
+Cook.orig.es # 0.1137147
+
+# calculate 95% CI
+CIr(r= Cook.orig.es, n = 199, level = .95) #-0.02578302  0.24886839
+
+### replication study
+Cook.rep.es <- esComp(x = 9.75, df1 = 1, df2 = 497, N = 507, esType = "F")
+Cook.rep.es
+
+# calculate 95% CI
+CIr(r= Cook.rep.es, n = 507, level = .95) # 0.05225788 0.22309703
+
+Cook.rep.upper <- round( # store upper bound of CI
+  CIr(r = Cook.rep.es, 
+      n = 507, 
+      level = .95)[2], # calculate 95% CI, extract upper bound ([2])
+  7) # round to 7 digits
+
+#### small telescopes  - point estimate
+# original study's power to detect replication effect 
+pwr.r.test(n = 199, r = Cook.rep.es, sig.level = .05) #  0.4995582
+
+# N needed for 80% power to detect effect
+pwr.r.test(r = Cook.rep.es, sig.level = .05, power = .80) # 219
+
+
+#### small telescopes  - upper bound 
+# power needed to detect replication upper bound effect size
+pwr.r.test(n = 199, r = Cook.rep.upper, sig.level = .05) #  0.8895272
+
+# N needed for 80% power to detect effect
+pwr.r.test(r = Cook.rep.upper, sig.level = .05, power = .80) # 113
+
+
+#### double checking this result with simulated effect size data
+# compute power obtained given various sample sizes
+power_N_Cook <- grid_search(
+  func = r_func, 
+  params= list(N = seq(100, 1500, by = 50)), 
+  b1= Cook.rep.es,
+  n.iter=400, 
+  output='data.frame', 
+  parallel='snow', 
+  ncpus=4)
+
+results(power_N_Cook) %>%
+    group_by(N.test) %>%
+    summarise(power=mean(sig))
+
+# specifically calculate simulated power given n = 199
+power_bivar_Cook <- grid_search(
+  func = r_func, 
+  params = list(N = 199), 
+  b1 = Cook.rep.es,
+  n.iter = 50000, 
+  output = 'data.frame',
+  parallel='snow', 
+  ncpus=4
+  )
+
+results(power_bivar_Cook) %>%
+  group_by(N.test) %>%
+  mutate(sig = (p < .05)) %>%   
+  summarise(power = mean(sig, na.rm=TRUE))
+```
+
+------------------------------------------------------------------------
+
+# **Durante et al. Study 4**
+
+original stats:\
+F(1, 192) = 6.33\
+N = 198
+
+replication stats:\
+F(1, 530) = 3.587\
+N = 573
+
+```{r}
+### original study
+Durante.orig.es <- esComp(x = 6.33, df1 = 1, df2 = 192, N = 198, esType = "F")
+Durante.orig.es
+
+# calculate 95% CI
+CIr(r= Durante.orig.es, n = 198, level = .95) #  0.04021217 0.31036181
+
+### replication study
+Durante.rep.es <- esComp(x = 3.587, df1 = 1, df2 = 530, N = 573, esType = "F")
+Durante.rep.es
+
+# calculate 95% CI
+CIr(r= Durante.rep.es, n = 573, level = .95) #  8.10239e-05 0.162807
+
+Durante.rep.upper <- round( # store upper bound of CI
+  CIr(r = Durante.rep.es, 
+      n = 573, 
+      level = .95)[2], # calculate 95% CI, extract upper bound ([2])
+  7) # round to 7 digits
+
+
+#### small telescopes  - point estimate
+# original study's power to detect replication effect 
+pwr.r.test(n = 198, r = Durante.rep.es, sig.level = .05) #  0.2098332
+
+# N needed for 80% power to detect effect
+pwr.r.test(r = Durante.rep.es, sig.level = .05, power = .80) # 219
+
+
+#### small telescopes  - upper bound 
+# power needed to detect replication upper bound effect size
+pwr.r.test(n = 198, r = Durante.rep.upper, sig.level = .05) #  0.6327066
+
+# N needed for 80% power to detect effect
+pwr.r.test(r = Durante.rep.upper, sig.level = .05, power = .80) # 293
+
+#### double checking this result with simulated effect size data
+# compute power obtained given various sample sizes
+power_N_Durante <- grid_search(
+  func = r_func, 
+  params= list(N = seq(100, 1500, by = 50)), 
+  b1= Durante.rep.es,
+  n.iter=400, 
+  output='data.frame', 
+  parallel='snow', 
+  ncpus=4)
+
+results(power_N_Durante) %>%
+    group_by(N.test) %>%
+    summarise(power=mean(sig))
+
+# specifically calculate simulated power given n = 198
+power_bivar_Durante <- grid_search(
+  func = r_func, 
+  params = list(N = 198), 
+  b1 = Durante.rep.es,
+  n.iter = 50000, 
+  output = 'data.frame',
+  parallel='snow', 
+  ncpus=4
+  )
+
+results(power_bivar_Durante) %>%
+  group_by(N.test) %>%
+  mutate(sig = (p < .05)) %>%   
+  summarise(power = mean(sig, na.rm=TRUE))
+```
+
+------------------------------------------------------------------------
+
+# **Emery et al. Study 3**
+
+original stats:\
+t(148) = -3.23\
+N = 152
+
+replication stats:\
+t(138) = -0.05\
+N = 339
+
+```{r}
+### original study
+Emery.orig.es <- esComp(x = -3.23, df2 = 148, N = 152, esType = "t")
+Emery.orig.es
+
+# calculate 95% CI
+CIr(r= Emery.orig.es, n = 152, level = .95) # 0.1015621 0.3994938
+
+
+### replication study
+Emery.rep.es <- esComp(x = -0.05, df2 = 138, N = 339, esType = "t")
+Emery.rep.es
+
+# calculate 95% CI
+CIr(r= Emery.rep.es, n = 339, level = .95) # -0.1023093  0.1107252
+
+Emery.rep.upper <- round( # store upper bound of CI
+  CIr(r = Emery.rep.es, 
+      n = 339, 
+      level = .95)[2], # calculate 95% CI, extract upper bound ([2])
+  7) # round to 7 digits
+
+
+#### small telescopes  - point estimate
+# original study's power to detect replication effect 
+pwr.r.test(n = 152, r = Emery.rep.es, sig.level = .05) # 0.05020584
+
+# N needed for 80% power to detect effect
+pwr.r.test(r = Emery.rep.es, sig.level = .05, power = .80) # 433261.8
+
+
+#### small telescopes  - upper bound 
+# power needed to detect replication upper bound effect size
+pwr.r.test(n = 152, r = Emery.rep.upper, sig.level = .05) #  0.274949
+
+# N needed for 80% power to detect effect
+pwr.r.test(r = Emery.rep.upper, sig.level = .05, power = .80) # 637.0625
+
+
+#### double checking this result with simulated effect size data
+# compute power obtained given various sample sizes
+power_N_Emery <- grid_search(
+  func = r_func, 
+  params= list(N = seq(100, 1500, by = 50)), 
+  b1= Emery.rep.es,
+  n.iter=400, 
+  output='data.frame', 
+  parallel='snow', 
+  ncpus=4)
+
+results(power_N_Emery) %>%
+    group_by(N.test) %>%
+    summarise(power=mean(sig))
+
+# specifically calculate simulated power given n = 152
+power_bivar_Emery <- grid_search(
+  func = r_func, 
+  params = list(N = 152), 
+  b1 = Emery.rep.es,
+  n.iter = 50000, 
+  output = 'data.frame',
+  parallel='snow', 
+  ncpus=4
+  )
+
+results(power_bivar_Emery) %>%
+  group_by(N.test) %>%
+  mutate(sig = (p < .05)) %>%   
+  summarise(power = mean(sig, na.rm=TRUE))
+```
+
+------------------------------------------------------------------------
+
+# **Fernbach et al. Study 2**
+
+original stats:\
+F(1, 99) = 7.54\
+N = 102
+
+replication stats (from 2022 replication):\
+*including careless responses*\
+F(1,253) = 0.61\
+N = 256
+
+*removing careless responses*\
+F(1,216) = 0.33\
+N = 219
+
+```{r}
+### original study
+Fernbach.orig.es <- esComp(x = 7.54, df1 = 1, df2 = 99, N = 102, esType = "F")
+Fernbach.orig.es
+
+# calculate 95% CI
+CIr(r= Fernbach.orig.es, n = 102, level = .95) #  0.07545822 0.43785143
+
+
+### replication study (including careless responses)
+Fernbach.rep.es <- esComp(x = 0.61, df1 = 1, df2 = 253, N = 256, esType = "F")
+Fernbach.rep.es
+
+# calculate 95% CI
+CIr(r= Fernbach.rep.es, n = 256, level = .95) # -0.07400343  0.17061962
+
+Fernbach.rep.upper <- round( # store upper bound of CI
+  CIr(r = Fernbach.rep.es, 
+      n = 256, 
+      level = .95)[2], # calculate 95% CI, extract upper bound ([2])
+  7) # round to 7 digits
+
+
+#### small telescopes  - point estimate
+# original study's power to detect replication effect 
+pwr.r.test(n = 102, r = Fernbach.rep.es, sig.level = .05) # 0.04904353
+
+# N needed for 80% power to detect effect
+pwr.r.test(r = Fernbach.rep.es, sig.level = .05, power = .80) #  3260.061
+
+#### small telescopes  - upper bound 
+# power needed to detect replication upper bound effect size
+pwr.r.test(n = 102, r = Fernbach.rep.upper, sig.level = .05) # 0.1706196
+
+# N needed for 80% power to detect effect
+pwr.r.test(r = Fernbach.rep.upper, sig.level = .05, power = .80) # 266.4833
+
+
+#### double checking this result with simulated effect size data
+# compute power obtained given various sample sizes
+power_N_Fernbach <- grid_search(
+  func = r_func, 
+  params= list(N = seq(100, 1500, by = 50)), 
+  b1= Fernbach.rep.es,
+  n.iter=400, 
+  output='data.frame', 
+  parallel='snow', 
+  ncpus=4)
+
+results(power_N_Fernbach) %>%
+    group_by(N.test) %>%
+    summarise(power=mean(sig))
+
+# specifically calculate simulated power given n = 102
+power_bivar_Fernbach <- grid_search(
+  func = r_func, 
+  params = list(N = 102), 
+  b1 = Fernbach.rep.es,
+  n.iter = 50000, 
+  output = 'data.frame',
+  parallel='snow', 
+  ncpus=4
+  )
+
+results(power_bivar_Fernbach) %>%
+  group_by(N.test) %>%
+  mutate(sig = (p < .05)) %>%   
+  summarise(power = mean(sig, na.rm=TRUE))
+
+
+### replication study (excluding careless responses)
+Fernbach_clean.rep.es <- esComp(x = 0.33, df1 = 1, df2 = 216, N = 219, esType = "F")
+Fernbach_clean.rep.es
+
+# calculate 95% CI
+CIr(r= Fernbach_clean.rep.es, n = 219, level = .95) # -0.09400344  0.17074653
+
+Fernbach_clean.rep.upper <- round( # store upper bound of CI
+  CIr(r = Fernbach_clean.rep.es, 
+      n = 219, 
+      level = .95)[2], # calculate 95% CI, extract upper bound ([2])
+  7) # round to 7 digits
+
+
+#### small telescopes  - point estimate
+# original study's power to detect replication effect 
+pwr.r.test(n = 102, r = Fernbach_clean.rep.es, sig.level = .05) # 0.06747713
+
+# N needed for 80% power to detect effect
+pwr.r.test(r = Fernbach_clean.rep.es, sig.level = .05, power = .80) #  5142.15
+
+#### small telescopes  - upper bound 
+# power needed to detect replication upper bound effect size
+pwr.r.test(n = 102, r = Fernbach_clean.rep.upper, sig.level = .05) # 0.4063731
+
+# N needed for 80% power to detect effect
+pwr.r.test(r = Fernbach_clean.rep.upper, sig.level = .05, power = .80) # 266.0827
+
+
+#### double checking this result with simulated effect size data
+# compute power obtained given various sample sizes
+power_N_Fernbach_clean <- grid_search(
+  func = r_func, 
+  params= list(N = seq(100, 1500, by = 50)), 
+  b1= Fernbach_clean.rep.es,
+  n.iter=400, 
+  output='data.frame', 
+  parallel='snow', 
+  ncpus=4)
+
+results(power_N_Fernbach_clean) %>%
+    group_by(N.test) %>%
+    summarise(power=mean(sig))
+
+# specifically calculate simulated power given n = 102
+power_bivar_Fernbach_clean <- grid_search(
+  func = r_func, 
+  params = list(N = 102), 
+  b1 = Fernbach_clean.rep.es,
+  n.iter = 50000, 
+  output = 'data.frame',
+  parallel='snow', 
+  ncpus=4
+  )
+
+results(power_bivar_Fernbach_clean) %>%
+  group_by(N.test) %>%
+  mutate(sig = (p < .05)) %>%   
+  summarise(power = mean(sig, na.rm=TRUE))
+```
+
+------------------------------------------------------------------------
+
+# **Kristofferson et al. Experiment 5**
+
+original stats:\
+F(1, 156) = 3.96\
+N = 160
+
+replication stats:\
+F(1, 385) = 0.005\
+N = 389
+
+```{r}
+### original study
+Kristofferson.orig.es <- esComp(x = 3.96, df1 = 1, df2 = 156, N = 160, esType = "F")
+Kristofferson.orig.es
+
+# calculate 95% CI
+CIr(r= Kristofferson.orig.es, n = 160, level = .95) #  0.002236859 0.305052545
+
+### replication study
+Kristofferson.rep.es <- esComp(x = .005, df1 = 1, df2 = 385, N = 389, esType = "F")
+Kristofferson.rep.es
+
+# calculate 95% CI
+CIr(r= Kristofferson.rep.es, n = 389, level = .95) #  -0.09586054  0.10299674
+
+Kristofferson.rep.upper <- round( # store upper bound of CI
+  CIr(r = Kristofferson.rep.es, 
+      n = 389, 
+      level = .95)[2], # calculate 95% CI, extract upper bound ([2])
+  7) # round to 7 digits
+
+
+#### small telescopes  - point estimate
+# original study's power to detect replication effect 
+pwr.r.test(n = 160, r = Kristofferson.rep.es, sig.level = .05) #  0.05013493
+
+# N needed for 80% power to detect effect
+pwr.r.test(r = Kristofferson.rep.es, sig.level = .05, power = .80) # 604367
+
+
+#### small telescopes  - upper bound 
+# power needed to detect replication upper bound effect size
+pwr.r.test(n = 160, r = Kristofferson.rep.upper, sig.level = .05) #   0.2546635
+
+# N needed for 80% power to detect effect
+pwr.r.test(r = Kristofferson.rep.upper, sig.level = .05, power = .80) # 736.7433
+
+#### double checking this result with simulated effect size data
+# compute power obtained given various sample sizes - note: the high sample size means this will run more slowly
+
+power_N_Kristofferson <- grid_search(
+  func = r_func, 
+  params= list(N = seq(604000, 605000, by = 50)), 
+  b1= Kristofferson.rep.es,
+  n.iter=400, 
+  output='data.frame', 
+  parallel='snow', 
+  ncpus=4)
+
+results(power_N_Kristofferson) %>%
+    group_by(N.test) %>%
+    summarise(power=mean(sig))
+
+# specifically calculate simulated power given n = 160
+power_bivar_Kristofferson <- grid_search(
+  func = r_func, 
+  params = list(N = 160), 
+  b1 = Kristofferson.rep.es,
+  n.iter = 50000, 
+  output = 'data.frame',
+  parallel='snow', 
+  ncpus=4
+  )
+
+results(power_bivar_Kristofferson) %>%
+  group_by(N.test) %>%
+  mutate(sig = (p < .05)) %>%   
+  summarise(power = mean(sig, na.rm=TRUE))
+```
+
+------------------------------------------------------------------------
+
+# **Layous et al.**
+
+original stats:\
+t(228) = 2.00\
+N = 111 <font size = 2>*(Note: This is dropped from 139 in the full
+sample, as they excluded participants who did not provide complete data
+at all time points. How they ran their final analyses -- and what the
+actual sample size was after dropping participants -- is unclear in the
+original paper. The best guess we have is N = 111. However, see the main
+manuscript supplementary information for more detail on how this could
+be inaccurate.)*</font>
+
+replication stats:\
+t(130) = -1.26\
+N = 132\
+<font size = 2>*(Note: This is dropped from 443 in the full sample.
+Following the original authors, we dropped participants who did not
+provide complete data at all time points)*</font>
+
+```{r}
+### original study
+Layous.orig.es <- esComp(x = 2, df2 = 228, N = 111, esType = "t")
+Layous.orig.es
+
+# calculate 95% CI
+CIr(r= Layous.orig.es, n = 111, level = .95) #  -0.05646852  0.31010953
+
+### replication study
+Layous.rep.es <- esComp(x = -1.26, df2 = 130, N = 132, esType = "t")
+Layous.rep.es 
+
+# calculate 95% CI
+CIr(r= Layous.rep.es, n = 132, level = .95) #  -0.0621992  0.2755415
+
+Layous.rep.upper <- round( # store upper bound of CI
+  CIr(r = Layous.rep.es, 
+      n = 132, 
+      level = .95)[2], # calculate 95% CI, extract upper bound ([2])
+  7) # round to 7 digits
+
+#### small telescopes  - point estimate
+# original study's power to detect replication effect 
+pwr.r.test(n = 111, r = Layous.rep.es, sig.level = .05) # 0.2099312
+
+# N needed for 80% power to detect effect
+pwr.r.test(r = Layous.rep.es, sig.level = .05, power = .80) # 647.4152
+
+
+#### small telescopes  - upper bound 
+# power needed to detect replication upper bound effect size
+pwr.r.test(n = 111, r = Layous.rep.upper, sig.level = .05) # 0.8392295
+
+# N needed for 80% power to detect effect
+pwr.r.test(r = Layous.rep.upper, sig.level = .05, power = .80) #   100.2436
+
+#### double checking this result with simulated effect size data
+# compute power obtained given various sample sizes - note: the high sample size means this will run more slowly
+power_N_Layous <- grid_search(
+  func = r_func, 
+  params= list(N = seq(58500, 59000, by = 50)), 
+  b1= Layous.rep.es,
+  n.iter=400, 
+  output='data.frame', 
+  parallel='snow', 
+  ncpus=4)
+
+results(power_N_Layous) %>%
+    group_by(N.test) %>%
+    summarise(power=mean(sig))
+
+# specifically calculate simulated power given n = 76
+power_bivar_Layous <- grid_search(
+  func = r_func, 
+  params = list(N = 76), 
+  b1 = Layous.rep.es,
+  n.iter = 50000, 
+  output = 'data.frame',
+  parallel='snow', 
+  ncpus=4
+  )
+
+results(power_bivar_Layous) %>%
+  group_by(N.test) %>%
+  mutate(sig = (p < .05)) %>%   
+  summarise(power = mean(sig, na.rm=TRUE))
+```
+
+------------------------------------------------------------------------
+
+# **Lee et al. study 4**
+
+original stats:\
+F(1,160) = 2.6521\
+N = 164\
+<font size = 2>*(Note: F-values were calculated in a spreadsheet
+[here](https://osf.io/6hzy2/) and verified using R code
+[here](https://osf.io/xmbwt/))*</font>
+
+replication stats:\
+F(1, 397) = 0.732\
+N = 401
+
+```{r}
+### original study
+Lee.orig.es <- esComp(x = 2.65, df1 = 1, df2 = 160, N = 164, esType = "F")
+Lee.orig.es
+
+# calculate 95% CI
+CIr(r= Lee.orig.es, n = 164, level = .95) #   -0.02611811  0.27550338
+
+### replication study
+Lee.rep.es <- esComp(x = .732, df1 = 1, df2 = 397, N = 401, esType = "F")
+Lee.rep.es
+
+# calculate 95% CI
+CIr(r= Lee.rep.es, n = 401, level = .95) # -0.05526112  0.14024037
+
+Lee.rep.upper <- round( # store upper bound of CI
+  CIr(r = Lee.rep.es, 
+      n = 401, 
+      level = .95)[2], # calculate 95% CI, extract upper bound ([2])
+  7) # round to 7 digits
+
+#### small telescopes  - point estimate
+# original study's power to detect replication effect 
+pwr.r.test(n = 164, r = Lee.rep.es, sig.level = .05) #  0.08470038
+
+# N needed for 80% power to detect effect
+pwr.r.test(r = Lee.rep.es, sig.level = .05, power = .80) # 4261.542
+
+
+#### small telescopes  - upper bound 
+# power needed to detect replication upper bound effect size
+pwr.r.test(n = 164, r = Lee.rep.upper, sig.level = .05) # 0.4349186
+
+# N needed for 80% power to detect effect
+pwr.r.test(r = Lee.rep.upper, sig.level = .05, power = .80) # 395.9458
+
+#### double checking this result with simulated effect size data
+# compute power obtained given various sample sizes
+power_N_Lee <- grid_search(
+  func = r_func, 
+  params= list(N = seq(4000, 5000, by = 50)), 
+  b1= Lee.rep.es,
+  n.iter=400, 
+  output='data.frame', 
+  parallel='snow', 
+  ncpus=4)
+
+results(power_N_Lee) %>%
+    group_by(N.test) %>%
+    summarise(power=mean(sig))
+
+# specifically calculate simulated power given n = 164
+power_bivar_Lee <- grid_search(
+  func = r_func, 
+  params = list(N = 164), 
+  b1 = Lee.rep.es,
+  n.iter = 50000, 
+  output = 'data.frame',
+  parallel='snow', 
+  ncpus=4
+  )
+
+results(power_bivar_Lee) %>%
+  group_by(N.test) %>%
+  mutate(sig = (p < .05)) %>%   
+  summarise(power = mean(sig, na.rm=TRUE))
+```
+
+------------------------------------------------------------------------
+
+# **Mani et al. study 4**
+
+original stats:\
+F(1,92) = 4.04\
+N = 96
+
+replication stats:\
+*including careless responses*\
+F(1,231) = 0.07\
+N = 236
+
+*removing careless responses*\
+F(1,231) = 0.13\
+N = 229
+
+```{r}
+### original study
+Mani.orig.es <- esComp(x = 4.04, df1 = 1, df2 = 92, N = 96, esType = "F")
+Mani.orig.es
+
+# calculate 95% CI
+CIr(r= Mani.orig.es, n = 96, level = .95) #  0.004811401 0.389566635
+
+
+### replication study (including careless responses)
+Mani.rep.es <- esComp(x = .07, df1 = 1, df2 = 231, N = 236, esType = "F")
+Mani.rep.es
+
+# calculate 95% CI
+CIr(r= Mani.rep.es, n = 236, level = .95) # -0.1105410  0.1447838
+
+Mani.rep.upper <- round( # store upper bound of CI
+  CIr(r = Mani.rep.es, 
+      n = 236, 
+      level = .95)[2], # calculate 95% CI, extract upper bound ([2])
+  7) # round to 7 digits
+
+#### small telescopes  - point estimate
+# original study's power to detect replication effect 
+pwr.r.test(n = 96, r = Mani.rep.es, sig.level = .05) #   0.05309604
+
+# N needed for 80% power to detect effect
+pwr.r.test(r = Mani.rep.es, sig.level = .05, power = .80) # 25905.95
+
+
+#### small telescopes  - upper bound 
+# power needed to detect replication upper bound effect size
+pwr.r.test(n = 96, r = Mani.rep.upper, sig.level = .05) #  0.2922462
+
+# N needed for 80% power to detect effect
+pwr.r.test(r = Mani.rep.upper, sig.level = .05, power = .80) # 371.292
+
+#### double checking this result with simulated effect size data
+# compute power obtained given various sample sizes - note: the high sample size means this will run more slowly
+power_N_Mani <- grid_search(
+  func = r_func, 
+  params= list(N = seq(25000, 26000, by = 50)), 
+  b1= Mani.rep.es,
+  n.iter=400, 
+  output='data.frame', 
+  parallel='snow', 
+  ncpus=4)
+
+results(power_N_Mani) %>%
+    group_by(N.test) %>%
+    summarise(power=mean(sig))
+
+# specifically calculate simulated power given n = 96
+power_bivar_Mani <- grid_search(
+  func = r_func, 
+  params = list(N = 96), 
+  b1 = Mani.rep.es,
+  n.iter = 50000, 
+  output = 'data.frame',
+  parallel='snow', 
+  ncpus=4
+  )
+
+results(power_bivar_Mani) %>%
+  group_by(N.test) %>%
+  mutate(sig = (p < .05)) %>%   
+  summarise(power = mean(sig, na.rm=TRUE))
+
+
+### replication study (removing careless responses)
+Mani_clean.rep.es <- esComp(x = .13, df1 = 1, df2 = 224, N = 229, esType = "F")
+Mani_clean.rep.es
+
+# calculate 95% CI
+CIr(r= Mani_clean.rep.es, n = 236, level = .95) # -0.1039365  0.1513187
+
+Mani_clean.rep.upper <- round( # store upper bound of CI
+  CIr(r = Mani_clean.rep.es, 
+      n = 229, 
+      level = .95)[2], # calculate 95% CI, extract upper bound ([2])
+  7) # round to 7 digits
+
+#### small telescopes  - point estimate
+# original study's power to detect replication effect 
+pwr.r.test(n = 96, r = Mani_clean.rep.es, sig.level = .05) #   0.05609168
+
+# N needed for 80% power to detect effect
+pwr.r.test(r = Mani_clean.rep.es, sig.level = .05, power = .80) # 13528.9
+
+
+#### small telescopes  - upper bound 
+# power needed to detect replication upper bound effect size
+pwr.r.test(n = 96, r = Mani_clean.rep.upper, sig.level = .05) #  0.3215892
+
+# N needed for 80% power to detect effect
+pwr.r.test(r = Mani_clean.rep.upper, sig.level = .05, power = .80) # 331.0809
+
+#### double checking this result with simulated effect size data
+# compute power obtained given various sample sizes - note: the high sample size means this will run more slowly
+power_N_Mani <- grid_search(
+  func = r_func, 
+  params= list(N = seq(25000, 26000, by = 50)), 
+  b1= Mani_clean.rep.es,
+  n.iter=400, 
+  output='data.frame', 
+  parallel='snow', 
+  ncpus=4)
+
+results(power_N_Mani) %>%
+    group_by(N.test) %>%
+    summarise(power=mean(sig))
+
+# specifically calculate simulated power given n = 96
+power_bivar_Mani <- grid_search(
+  func = r_func, 
+  params = list(N = 96), 
+  b1 = Mani_clean.rep.es,
+  n.iter = 50000, 
+  output = 'data.frame',
+  parallel='snow', 
+  ncpus=4
+  )
+
+results(power_bivar_Mani) %>%
+  group_by(N.test) %>%
+  mutate(sig = (p < .05)) %>%   
+  summarise(power = mean(sig, na.rm=TRUE))
+```
+
+------------------------------------------------------------------------
+
+# **Mehta et al. study 2**
+
+<font size = 2>*(Note: For purposes of effect size calculations, we are
+assuming the Wald statistic can be treated like a chi-squared
+statistic.)*</font>\
+original stats:\
+Wald = 5.70\
+N = 88\
+<font size = 2>*(Note: Assuming 44 per condition, since N per condition
+is not specified. We compared only the scarcity and control conditions,
+hence using N = 88.)* </font>
+
+replication stats:\
+*including careless responses*\
+Wald = 2.422\
+N = 236
+
+*removing careless responses*\
+Wald = 1.90\
+N = 225\
+<font size = 2>*(Note: As with above, N's for the replication reflect
+only the scarcity and control conditions.)*</font>
+
+```{r}
+### original study
+Mehta.orig.es <- esComp(x = 5.70, N = 88, esType = "Chi2")
+Mehta.orig.es
+
+# calculate 95% CI
+CIr(r= Mehta.orig.es, n = 88, level = .95) # 0.04759988 0.44046836
+
+
+### replication study (including careless responses)
+Mehta.rep.es <- esComp(x = 2.422, N = 236, esType = "Chi2")
+Mehta.rep.es
+
+# calculate 95% CI
+CIr(r= Mehta.rep.es, n = 236, level = .95) # -0.02674138  0.22608079
+
+Mehta.rep.upper <- round( # store upper bound of CI
+  CIr(r = Mehta.rep.es, 
+      n = 236, 
+      level = .95)[2], # calculate 95% CI, extract upper bound ([2])
+  7) # round to 7 digits
+
+
+#### small telescopes  - point estimate
+# original study's power to detect replication effect 
+pwr.r.test(n = 88, r = Mehta.rep.es, sig.level = .05) # 0.1559569
+
+# N needed for 80% power to detect effect
+pwr.r.test(r = Mehta.rep.es, sig.level = .05, power = .80) # 762
+
+
+#### small telescopes  - upper bound 
+# power needed to detect replication upper bound effect size
+pwr.r.test(n = 88, r = Mehta.rep.upper, sig.level = .05) # 0.5680951
+
+# N needed for 80% power to detect effect
+pwr.r.test(r = Mehta.rep.upper, sig.level = .05, power = .80) # 150
+
+#### double checking this result with simulated effect size data
+# compute power obtained given various sample sizes
+power_N_Mehta <- grid_search(
+  func = r_func, 
+  params= list(N = seq(100, 1500, by = 50)), 
+  b1= Mehta.rep.es,
+  n.iter=400, 
+  output='data.frame', 
+  parallel='snow', 
+  ncpus=4)
+
+results(power_N_Mehta) %>%
+    group_by(N.test) %>%
+    summarise(power=mean(sig))
+
+# specifically calculate simulated power given n = 88
+power_bivar_Mehta <- grid_search(
+  func = r_func, 
+  params = list(N = 88), 
+  b1 = Mehta.rep.es,
+  n.iter = 50000, 
+  output = 'data.frame',
+  parallel='snow', 
+  ncpus=4
+  )
+
+results(power_bivar_Mehta) %>%
+  group_by(N.test) %>%
+  mutate(sig = (p < .05)) %>%   
+  summarise(power = mean(sig, na.rm=TRUE))
+
+
+### replication study (careless responses removed)
+Mehta_clean.rep.es <- esComp(x = 1.90, N = 225, esType = "Chi2")
+Mehta_clean.rep.es
+
+# calculate 95% CI
+CIr(r= Mehta_clean.rep.es, n = 225, level = .95) # -0.03937017  0.22003968
+
+Mehta_clean.rep.upper <- round( # store upper bound of CI
+  CIr(r = Mehta_clean.rep.es, 
+      n = 225, 
+      level = .95)[2], # calculate 95% CI, extract upper bound ([2])
+  7) # round to 7 digits
+
+
+#### small telescopes  - point estimate
+# original study's power to detect replication effect 
+pwr.r.test(n = 88, r = Mehta_clean.rep.es, sig.level = .05) # 0.1365723
+
+# N needed for 80% power to detect effect
+pwr.r.test(r = Mehta_clean.rep.es, sig.level = .05, power = .80) # 926.3358
+
+
+#### small telescopes  - upper bound 
+# power needed to detect replication upper bound effect size
+pwr.r.test(n = 88, r = Mehta_clean.rep.upper, sig.level = .05) # 0.5448296
+
+# N needed for 80% power to detect effect
+pwr.r.test(r = Mehta_clean.rep.upper, sig.level = .05, power = .80) # 158.9731
+
+#### double checking this result with simulated effect size data
+# compute power obtained given various sample sizes
+power_N_Mehta_clean <- grid_search(
+  func = r_func, 
+  params= list(N = seq(100, 1500, by = 50)), 
+  b1= Mehta_clean.rep.es,
+  n.iter=400, 
+  output='data.frame', 
+  parallel='snow', 
+  ncpus=4)
+
+results(power_N_Mehta_clean) %>%
+    group_by(N.test) %>%
+    summarise(power=mean(sig))
+
+# specifically calculate simulated power given n = 88
+power_bivar_Mehta_clean <- grid_search(
+  func = r_func, 
+  params = list(N = 88), 
+  b1 = Mehta_clean.rep.es,
+  n.iter = 50000, 
+  output = 'data.frame',
+  parallel='snow', 
+  ncpus=4
+  )
+
+results(power_bivar_Mehta_clean) %>%
+  group_by(N.test) %>%
+  mutate(sig = (p < .05)) %>%   
+  summarise(power = mean(sig, na.rm=TRUE))
+```
+
+------------------------------------------------------------------------
+
+# **Monga et al. study 4**
+
+original stats:\
+F(1, 175) = 8.60\
+N = 179
+
+replication stats:\
+F(1, 463) = 0.139\
+N = 467
+
+```{r}
+### original study
+Monga.orig.es <- esComp(x = 8.60, df1 = 1, df2 = 175, N = 179, esType = "F")
+Monga.orig.es
+
+# calculate 95% CI
+CIr(r= Monga.orig.es, n = 179, level = .95) #  0.07204235 0.35192841
+
+### replication study
+Monga.rep.es <- esComp(x = .139, df1 = 1, df2 = 463, N = 467, esType = "F")
+Monga.rep.es
+
+# calculate 95% CI
+CIr(r= Monga.rep.es, n = 467, level = .95) # -0.07353022  0.10789331
+
+Monga.rep.upper <- round( # store upper bound of CI
+  CIr(r = Monga.rep.es, 
+      n = 467, 
+      level = .95)[2], # calculate 95% CI, extract upper bound ([2])
+  7) # round to 7 digits
+
+#### small telescopes  - point estimate
+# original study's power to detect replication effect 
+pwr.r.test(n = 179, r = Monga.rep.es, sig.level = .05) # 0.05601231
+
+# N needed for 80% power to detect effect
+pwr.r.test(r = Monga.rep.es, sig.level = .05, power = .80) # 26148.76
+
+
+#### small telescopes  - upper bound 
+# power needed to detect replication upper bound effect size
+pwr.r.test(n = 179, r = Monga.rep.upper, sig.level = .05) #   0.3019544
+
+# N needed for 80% power to detect effect
+pwr.r.test(r = Monga.rep.upper, sig.level = .05, power = .80) # 671.1104
+
+#### double checking this result with simulated effect size data
+# compute power obtained given various sample sizes - note: the high sample size means this will run more slowly
+power_N_Monga <- grid_search(
+  func = r_func, 
+  params= list(N = seq(26000, 27000, by = 50)), 
+  b1= Monga.rep.es,
+  n.iter=400, 
+  output='data.frame', 
+  parallel='snow', 
+  ncpus=4)
+
+results(power_N_Monga) %>%
+    group_by(N.test) %>%
+    summarise(power=mean(sig))
+
+# specifically calculate simulated power given n = 179
+power_bivar_Monga <- grid_search(
+  func = r_func, 
+  params = list(N = 179), 
+  b1 = Monga.rep.es,
+  n.iter = 50000, 
+  output = 'data.frame',
+  parallel='snow', 
+  ncpus=4
+  )
+
+results(power_bivar_Monga) %>%
+  group_by(N.test) %>%
+  mutate(sig = (p < .05)) %>%   
+  summarise(power = mean(sig, na.rm=TRUE))
+```
+
+------------------------------------------------------------------------
+
+# **Plantinga et al. study 4**
+
+<font size = 2>*(Note: Results were originally reported as odds ratios
+and effect sizes had to be calculated in a different script, which is
+[here](https://osf.io/m7j2p/).)*</font>\
+original stats:\
+OR = 0.89\
+N = 642
+
+replication stats:\
+*including careless responses*\
+OR: 1.03\
+N = 1613
+
+*removing careless responses*\
+OR: 1.02\
+N = 1564
+
+```{r}
+### original study
+Plantinga.orig.es <- -0.03
+
+
+### replication study (including  careless responses)
+Plantinga.rep.es <-  0.008693422
+Plantinga.rep.upper <- 0.05747691
+
+#### small telescopes  - point estimate
+# original study's power to detect replication effect 
+pwr.r.test(n = 642, r = Plantinga.rep.es, sig.level = .05) #  0.05553265
+
+# N needed for 80% power to detect effect
+pwr.r.test(r = Plantinga.rep.es, sig.level = .05, power = .80) # 103851.3
+
+
+#### small telescopes  - upper bound 
+# power needed to detect replication upper bound effect size
+pwr.r.test(n = 642, r = Plantinga.rep.upper, sig.level = .05) # 0.288854
+
+# N needed for 80% power to detect effect
+pwr.r.test(r = Plantinga.rep.upper, sig.level = .05, power = .80) # 2372.72
+
+
+#### double checking this result with simulated effect size data
+# compute power obtained given various sample sizes - note: the high sample size means this will run more slowly
+power_N_Plantinga <- grid_search(
+  func = r_func, 
+  params= list(N = seq(231000, 232000, by = 50)), 
+  b1= Plantinga.rep.es,
+  n.iter=400, 
+  output='data.frame', 
+  parallel='snow', 
+  ncpus=4)
+
+results(power_N_Plantinga) %>%
+    group_by(N.test) %>%
+    summarise(power=mean(sig))
+
+# specifically calculate simulated power given n = 642
+power_bivar_Plantinga <- grid_search(
+  func = r_func, 
+  params = list(N = 642), 
+  b1 = Plantinga.rep.es,
+  n.iter = 50000, 
+  output = 'data.frame',
+  parallel='snow', 
+  ncpus=4
+  )
+
+results(power_bivar_Plantinga) %>%
+  group_by(N.test) %>%
+  mutate(sig = (p < .05)) %>%   
+  summarise(power = mean(sig, na.rm=TRUE))
+
+
+
+########################################## 
+### replication study (after removing careless responses)
+Plantinga_clean.rep.es <- 0.005823899
+Plantinga_clean.rep.upper <- 0.05537468
+
+#### small telescopes  - point estimate
+# original study's power to detect replication effect 
+pwr.r.test(n = 642, r = Plantinga_clean.rep.es, sig.level = .05) # 0.05246463
+
+# N needed for 80% power to detect effect
+pwr.r.test(r = Plantinga_clean.rep.es, sig.level = .05, power = .80) # 231405.2
+
+
+#### small telescopes  - upper bound 
+# power needed to detect replication upper bound effect size
+pwr.r.test(n = 642, r = Plantinga_clean.rep.upper, sig.level = .05) # 0.288854
+
+# N needed for 80% power to detect effect
+pwr.r.test(r = Plantinga_clean.rep.upper, sig.level = .05, power = .80) # 2556.537
+
+#### double checking this result with simulated effect size data
+# compute power obtained given various sample sizes - note: the high sample size means this will run more slowly
+power_N_Plantinga <- grid_search(
+  func = r_func, 
+  params= list(N = seq(231000, 232000, by = 50)), 
+  b1= Plantinga_clean.rep.es,
+  n.iter=400, 
+  output='data.frame', 
+  parallel='snow', 
+  ncpus=4)
+
+results(power_N_Plantinga) %>%
+    group_by(N.test) %>%
+    summarise(power=mean(sig))
+
+# specifically calculate simulated power given n = 642
+power_bivar_Plantinga <- grid_search(
+  func = r_func, 
+  params = list(N = 642), 
+  b1 = Plantinga_clean.rep.es,
+  n.iter = 50000, 
+  output = 'data.frame',
+  parallel='snow', 
+  ncpus=4
+  )
+
+results(power_bivar_Plantinga) %>%
+  group_by(N.test) %>%
+  mutate(sig = (p < .05)) %>%   
+  summarise(power = mean(sig, na.rm=TRUE))
+```
+
+------------------------------------------------------------------------
+
+# **Roux et al. study 4**
+
+original stats:\
+t(155) = 2.12\
+N = 157
+
+replication stats:\
+*including careless responses*\
+t(418) = 0.49\
+N = 422
+
+*removing careless responses*\
+t(410) = 0.16\
+N = 414
+
+```{r}
+### original study
+Roux.orig.es <- esComp(x = 2.12, df2 = 155, N = 157, esType = "t")
+Roux.orig.es
+
+# calculate 95% CI
+CIr(r= Roux.orig.es, n = 157, level = .95) #  0.01153122 0.31619031
+
+
+### replication study (including careless responses)
+Roux.rep.es <- esComp(x = 0.49, df2 = 418, N = 422, esType = "t")
+Roux.rep.es
+
+# calculate 95% CI
+CIr(r= Roux.rep.es, n = 422, level = .95) #  -0.07166306  0.11914625
+
+Roux.rep.upper <- round( # store upper bound of CI
+  CIr(r = Roux.rep.es, 
+      n = 422, 
+      level = .95)[2], # calculate 95% CI, extract upper bound ([2])
+  7) # round to 7 digits
+
+#### small telescopes  - point estimate
+# original study's power to detect replication effect 
+pwr.r.test(n = 157, r = Roux.rep.es, sig.level = .05) # 0.06014324
+
+# N needed for 80% power to detect effect
+pwr.r.test(r = Roux.rep.es, sig.level = .05, power = .80) # 13669.12
+
+
+#### small telescopes  - upper bound 
+# power needed to detect replication upper bound effect size
+pwr.r.test(n = 157, r = Roux.rep.upper, sig.level = .05) # 0.3192877
+
+# N needed for 80% power to detect effect
+pwr.r.test(r = Roux.rep.upper, sig.level = .05, power = .80) # 549.7641
+
+#### double checking this result with simulated effect size data
+# compute power obtained given various sample sizes
+power_N_Roux <- grid_search(
+  func = r_func, 
+  params= list(N = seq(13000, 14000, by = 50)), 
+  b1= Roux.rep.es,
+  n.iter=400, 
+  output='data.frame', 
+  parallel='snow', 
+  ncpus=4)
+
+results(power_N_Roux) %>%
+    group_by(N.test) %>%
+    summarise(power=mean(sig))
+
+# specifically calculate simulated power given n = 157
+power_bivar_Roux <- grid_search(
+  func = r_func, 
+  params = list(N = 157), 
+  b1 = Roux.rep.es,
+  n.iter = 50000, 
+  output = 'data.frame',
+  parallel='snow', 
+  ncpus=4
+  )
+
+results(power_bivar_Roux) %>%
+  group_by(N.test) %>%
+  mutate(sig = (p < .05)) %>%   
+  summarise(power = mean(sig, na.rm=TRUE))
+
+
+### replication study (after removing careless responses)
+Roux_clean.rep.es <- esComp(x = 0.16, df2 = 410, N = 414, esType = "t")
+Roux_clean.rep.es
+
+# calculate 95% CI
+CIr(r= Roux_clean.rep.es, n = 414, level = .95) #  -0.08854365  0.10420005
+
+Roux_clean.rep.upper <- round( # store upper bound of CI
+  CIr(r = Roux_clean.rep.es, 
+      n = 414, 
+      level = .95)[2], # calculate 95% CI, extract upper bound ([2])
+  7) # round to 7 digits
+
+#### small telescopes  - point estimate
+# original study's power to detect replication effect 
+pwr.r.test(n = 157, r = Roux_clean.rep.es, sig.level = .05) # 0.05100613
+
+# N needed for 80% power to detect effect
+pwr.r.test(r = Roux_clean.rep.es, sig.level = .05, power = .80) # 125709.1
+
+
+#### small telescopes  - upper bound 
+# power needed to detect replication upper bound effect size
+pwr.r.test(n = 157, r = Roux_clean.rep.upper, sig.level = .05) # 0.2555342
+
+# N needed for 80% power to detect effect
+pwr.r.test(r = Roux_clean.rep.upper, sig.level = .05, power = .80) # 719.7538
+
+#### double checking this result with simulated effect size data
+# compute power obtained given various sample sizes
+power_N_Roux_clean <- grid_search(
+  func = r_func, 
+  params= list(N = seq(13000, 14000, by = 50)), 
+  b1= Roux_clean.rep.es,
+  n.iter=400, 
+  output='data.frame', 
+  parallel='snow', 
+  ncpus=4)
+
+results(power_N_Roux_clean) %>%
+    group_by(N.test) %>%
+    summarise(power=mean(sig))
+
+# specifically calculate simulated power given n = 157
+power_bivar_Roux_clean <- grid_search(
+  func = r_func, 
+  params = list(N = 157), 
+  b1 = Roux_clean.rep.es,
+  n.iter = 50000, 
+  output = 'data.frame',
+  parallel='snow', 
+  ncpus=4
+  )
+
+results(power_bivar_Roux_clean) %>%
+  group_by(N.test) %>%
+  mutate(sig = (p < .05)) %>%   
+  summarise(power = mean(sig, na.rm=TRUE))
+```
+
+------------------------------------------------------------------------
+
+# **Shah, Zhao, et al. study 3**
+
+<font size = 2>*(Note: Statisics below are from the re-conducted replication study. Data and analyses can be found here
+[here](https://osf.io/69rxe/).)*</font>\
+original stats:\
+F(1, 564) = 6.99\
+N = 568
+
+replication stats:\
+F(1, 1408) = 1.57\
+N = 1412
+
+```{r}
+### original study
+Shah.orig.es <- esComp(x = 6.99, df1 = 1, df2 = 564, N = 568, esType = "F")
+Shah.orig.es
+
+# calculate 95% CI
+CIr(r= Shah.orig.es, n = 568, level = .95) #  0.02863381 0.19117287
+
+### replication study
+Shah.rep.es <- esComp(x = 1.57, df1 = 1, df2 = 1408, N = 1412, esType = "F")
+Shah.rep.es
+
+# calculate 95% CI
+CIr(r= Shah.rep.es, n = 1412, level = .95) # -0.02629980  0.08096224
+
+Shah.rep.upper <- round( # store upper bound of CI
+  CIr(r = Shah.rep.es, 
+      n = 1412, 
+      level = .95)[2], # calculate 95% CI, extract upper bound ([2])
+  7) # round to 7 digits
+
+#### small telescopes  - point estimate
+# original study's power to detect replication effect 
+pwr.r.test(n = 568, r = Shah.rep.es, sig.level = .05) # 0.1247619
+
+# N needed for 80% power to detect effect
+pwr.r.test(r = Shah.rep.es, sig.level = .05, power = .80) # 7043.692
+
+
+#### small telescopes  - upper bound 
+# power needed to detect replication upper bound effect size
+pwr.r.test(n = 568, r = Shah.rep.upper, sig.level = .05) #   0.5304403
+
+# N needed for 80% power to detect effect
+pwr.r.test(r = Shah.rep.upper, sig.level = .05, power = .80) # 1073.249
+
+#### double checking this result with simulated effect size data
+# compute power obtained given various sample sizes
+power_N_Shah <- grid_search(
+  func = r_func, 
+  params= list(N = seq(6500, 7500, by = 50)), 
+  b1= Shah.rep.es,
+  n.iter=400, 
+  output='data.frame', 
+  parallel='snow', 
+  ncpus=4)
+
+results(power_N_Shah) %>%
+    group_by(N.test) %>%
+    summarise(power=mean(sig))
+
+# specifically calculate simulated power given n = 568
+power_bivar_Shah <- grid_search(
+  func = r_func, 
+  params = list(N = 568), 
+  b1 = Shah.rep.es,
+  n.iter = 50000, 
+  output = 'data.frame',
+  parallel='snow', 
+  ncpus=4
+  )
+
+results(power_bivar_Shah) %>%
+  group_by(N.test) %>%
+  mutate(sig = (p < .05)) %>%   
+  summarise(power = mean(sig, na.rm=TRUE))
+```
+
+------------------------------------------------------------------------
+
+# **Shah, Shafir, et al. study 6**
+
+original stats:\
+F(1, 69) = 5.16\
+N = 73
+
+replication stats:\
+F(1, 203) = 1.69\
+N = 207
+
+```{r}
+### original study
+Shah2.orig.es <- esComp(x = 5.16, df1 = 1, df2 = 69, N = 73, esType = "F")
+Shah2.orig.es
+
+# calculate 95% CI
+CIr(r= Shah2.orig.es, n = 73, level = .95) #  0.03588961 0.46559088
+
+
+### replication study
+Shah2.rep.es <- esComp(x = 1.69, df1 = 1, df2 = 205, N = 207, esType = "F")
+Shah2.rep.es
+
+# calculate 95% CI
+CIr(r= Shah2.rep.es, n = 207, level = .95) # -0.04651968  0.22403144
+
+Shah2.rep.upper <- round( # store upper bound of CI
+  CIr(r = Shah2.rep.es, 
+      n = 207, 
+      level = .95)[2], # calculate 95% CI, extract upper bound ([2])
+  7) # round to 7 digits
+
+
+#### small telescopes  - point estimate
+# original study's power to detect replication effect 
+pwr.r.test(n = 73, r = Shah2.rep.es, sig.level = .05) # 0.1186751
+
+# N needed for 80% power to detect effect
+pwr.r.test(r = Shah2.rep.es, sig.level = .05, power = .80) # 956.7951
+
+#### small telescopes  - upper bound 
+# power needed to detect replication upper bound effect size
+pwr.r.test(n = 73, r = Shah2.rep.upper, sig.level = .05) #  0.4801271
+
+# N needed for 80% power to detect effect
+pwr.r.test(r = Shah2.rep.upper, sig.level = .05, power = .80) # 153.2478
+
+#### double checking this result with simulated effect size data
+
+
+# compute power obtained given various sample sizes
+power_N_Shah2 <- grid_search(
+  func = r_func, 
+  params = list(N = seq(100, 1500, by = 50)), 
+  b1 = Shah2.rep.es,
+  n.iter = 400, 
+  output = 'data.frame',
+  parallel='snow', 
+  ncpus=4
+  )
+
+results(power_N_Shah2) %>%
+    group_by(N.test) %>%
+    summarise(power=mean(sig))
+
+# specifically calculate power given n = 73
+power_bivar_Shah2 <- grid_search(
+  func = r_func, 
+  params = list(N = 73), 
+  b1 = Shah2.rep.es,
+  n.iter = 10000, 
+  output = 'data.frame',
+  parallel='snow', 
+  ncpus=4
+  )
+
+results(power_bivar_Shah2) %>%
+  group_by(N.test) %>%
+  mutate(sig = (p < .05)) %>%   
+  summarise(power = mean(sig, na.rm=TRUE))
+```
+
+------------------------------------------------------------------------
+
+# **Tully et al., study 5**
+
+<font size = 2>*(Note: values for the replication are not reflected in
+the original write-up, but in an updated write-up
+[here](https://osf.io/k6ytw/).)*</font>\
+original stats:\
+F(1, 375) = 10.02\
+N = 377
+
+replication stats:\
+*including careless responses*\
+F(1, 710) = 8.6386\
+N = 712
+
+*removing careless responses*\
+F(1, 686) = 12.84\
+N = 688
+
+```{r}
+### original study
+Tully.orig.es <- esComp(x = 10.02, df1 = 1, df2 = 375, N = 377, esType = "F")
+Tully.orig.es
+
+# calculate 95% CI
+CIr(r= Tully.orig.es, n = 377, level = .95) #  0.06131885 0.25811754
+
+
+
+### replication study (including careless responses)
+Tully.rep.es <- esComp(x = 8.6386, df1 = 1, df2 = 710, N = 712, esType = "F")
+Tully.rep.es
+
+# calculate 95% CI
+CIr(r= Tully.rep.es, n = 712, level = .95) # 0.03645769 0.18165134
+
+Tully.rep.upper <- round( # store upper bound of CI
+  CIr(r = Tully.rep.es, 
+      n = 712, 
+      level = .95)[2], # calculate 95% CI, extract upper bound ([2])
+  7) # round to 7 digits
+
+#### small telescopes  - point estimate
+# original study's power to detect replication effect 
+pwr.r.test(n = 377, r = Tully.rep.es, sig.level = .05) # 0.5680563
+
+# N needed for 80% power to detect effect
+pwr.r.test(r = Tully.rep.es, sig.level = .05, power = .80) #  649.8063
+
+
+#### small telescopes  - upper bound 
+# power needed to detect replication upper bound effect size
+pwr.r.test(n = 377, r = Tully.rep.upper, sig.level = .05) #    0.9448377
+
+# N needed for 80% power to detect effect
+pwr.r.test(r = Tully.rep.upper, sig.level = .05, power = .80) # 234.7298
+
+#### double checking this result with simulated effect size data
+power_N_Tully <- grid_search(
+  func = r_func, 
+  params= list(N = seq(100, 1500, by = 50)), 
+  b1= Tully.rep.es,
+  n.iter=400, 
+  output='data.frame', 
+  parallel='snow', 
+  ncpus=4)
+
+results(power_N_Tully) %>%
+    group_by(N.test) %>%
+    summarise(power=mean(sig))
+
+# specifically calculate simulated power given n = 377
+power_bivar_Tully <- grid_search(
+  func = r_func, 
+  params = list(N = 377), 
+  b1 = Tully.rep.es,
+  n.iter = 50000, 
+  output = 'data.frame',
+  parallel='snow', 
+  ncpus=4
+  )
+
+results(power_bivar_Tully) %>%
+  group_by(N.test) %>%
+  mutate(sig = (p < .05)) %>%   
+  summarise(power = mean(sig, na.rm=TRUE))
+
+
+### replication study (careless responses removed)
+Tully_clean.rep.es <- esComp(x = 12.84, df1 = 1, df2 = 686, N = 688, esType = "F")
+Tully_clean.rep.es
+
+# calculate 95% CI
+CIr(r= Tully_clean.rep.es, n = 688, level = .95) # 0.06142379 0.20818557
+
+Tully_clean.rep.upper <- round( # store upper bound of CI
+  CIr(r = Tully_clean.rep.es, 
+      n = 688, 
+      level = .95)[2], # calculate 95% CI, extract upper bound ([2])
+  7) # round to 7 digits
+
+#### small telescopes  - point estimate
+# original study's power to detect replication effect 
+pwr.r.test(n = 377, r = Tully_clean.rep.es, sig.level = .05) # 0.7519931
+
+# N needed for 80% power to detect effect
+pwr.r.test(r = Tully_clean.rep.es, sig.level = .05, power = .80) #  424.0538
+
+
+#### small telescopes  - upper bound 
+# power needed to detect replication upper bound effect size
+pwr.r.test(n = 377, r = Tully_clean.rep.upper, sig.level = .05) #    0.9834501
+
+# N needed for 80% power to detect effect
+pwr.r.test(r = Tully_clean.rep.upper, sig.level = .05, power = .80) # 177.9597
+
+#### double checking this result with simulated effect size data
+power_N_Tully_clean <- grid_search(
+  func = r_func, 
+  params= list(N = seq(100, 1500, by = 50)), 
+  b1= Tully_clean.rep.es,
+  n.iter=400, 
+  output='data.frame', 
+  parallel='snow', 
+  ncpus=4)
+
+results(power_N_Tully_clean) %>%
+    group_by(N.test) %>%
+    summarise(power=mean(sig))
+
+# specifically calculate simulated power given n = 377
+power_bivar_Tully_clean <- grid_search(
+  func = r_func, 
+  params = list(N = 377), 
+  b1 = Tully_clean.rep.es,
+  n.iter = 50000, 
+  output = 'data.frame',
+  parallel='snow', 
+  ncpus=4
+  )
+
+results(power_bivar_Tully_clean) %>%
+  group_by(N.test) %>%
+  mutate(sig = (p < .05)) %>%   
+  summarise(power = mean(sig, na.rm=TRUE))
+```
+
+------------------------------------------------------------------------
+
+# **Zhu, Study 2**
+
+original stats:\
+F(1,198) = 3.80\
+N = 200
+
+replication stats:\
+F(1,593) = 0.002\
+N = 595
+
+```{r, error = T}
+### original study
+Zhu.orig.es <- esComp(x = 3.80, df1 = 1, df2 = 198, N = 200, esType = "Chi2")
+Zhu.orig.es
+
+# calculate 95% CI
+CIr(r= Zhu.orig.es, n = 200, level = .95) #  -0.0009180853  0.2713913789
+
+### replication study
+Zhu.rep.es <- esComp(x = .002, df1 = 1, df2 = 593, N = 595, esType = "F")
+Zhu.rep.es
+
+# calculate 95% CI
+CIr(r= Zhu.rep.es, n = 595, level = .95) #-0.07855535  0.08220459
+
+Zhu.rep.upper <- round( # store upper bound of CI
+  CIr(r = Zhu.rep.es, 
+      n = 595, 
+      level = .95)[2], # calculate 95% CI, extract upper bound ([2])
+  7) # round to 7 digits
+
+#### small telescopes  - point estimate
+# original study's power to detect replication effect 
+pwr.r.test(n = 200, r = Zhu.rep.es, sig.level = .05) # 0.04999645
+
+# N needed for 80% power to detect effect
+pwr.r.test(r = Zhu.rep.es, sig.level = .05, power = .80) #  4654379
+
+
+#### small telescopes  - upper bound 
+# power needed to detect replication upper bound effect size
+pwr.r.test(n = 200, r = Zhu.rep.upper, sig.level = .05) #   0.2123708
+
+# N needed for 80% power to detect effect
+pwr.r.test(r = Zhu.rep.upper, sig.level = .05, power = .80) # 1173.6
+
+#### double checking this result with simulated effect size data
+# compute power obtained given various sample sizes
+# would be hard to run with ranges around N of 654379 - not running
+power_N_Zhu <- grid_search(
+  func = r_func, 
+  params= list(N = seq(100, 1500, by = 50)), 
+  b1= Zhu.rep.es,
+  n.iter=400, 
+  output='data.frame', 
+  parallel='snow', 
+  ncpus=4)
+
+results(power_N_Zhu) %>%
+    group_by(N.test) %>%
+    summarise(power=mean(sig))
+
+# specifically calculate simulated power given n = 200
+power_bivar_Zhu <- grid_search(
+  func = r_func, 
+  params = list(N = 200), 
+  b1 = Zhu.rep.es,
+  n.iter = 50000, 
+  output = 'data.frame',
+  parallel='snow', 
+  ncpus=4
+  )
+
+results(power_bivar_Zhu) %>%
+  group_by(N.test) %>%
+  mutate(sig = (p < .05)) %>%   
+  summarise(power = mean(sig, na.rm=TRUE))
+```
